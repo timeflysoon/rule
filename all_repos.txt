@@ -1,4 +1,4 @@
-timeflysoon (63, 私有1)                        88alt (63, 私有1)
+timeflysoon (64, 私有1)                        88alt (64, 私有1)
 -------------------------------------------  -------------------------------------
 timeflysoon/2FAGuard                         88alt/2FAGuard
 timeflysoon/3x-ui                            88alt/3x-ui
@@ -50,6 +50,7 @@ timeflysoon/Sms                              88alt/Sms
 timeflysoon/store                            88alt/store
 timeflysoon/store-extra                      88alt/store-extra
 timeflysoon/stratumauth_app                  88alt/stratumauth_app
+timeflysoon/TelemetryCleaner                 88alt/TelemetryCleaner
 timeflysoon/temp                             88alt/temp
 timeflysoon/turboacc                         88alt/turboacc
 timeflysoon/ungoogled-chromium-windows       88alt/ungoogled-chromium-windows
