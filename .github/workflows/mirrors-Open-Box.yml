@@ -27,6 +27,7 @@ env:
     github-timeflysoon:SSH_PRIVATE_KEY_TIMEFLYSOON
     github-88alt:SSH_PRIVATE_KEY_88ALT
     github-88top:SSH_PRIVATE_KEY_88TOP
+    github-88sys:SSH_PRIVATE_KEY_88SYS
 # ============================================================
 # 说明：本 workflow 运行在 timeflysoon/rule 仓库下，与源仓库
 # timeflysoon/Open-Box 是两个不同仓库，默认 GITHUB_TOKEN
