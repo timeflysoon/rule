@@ -22,6 +22,7 @@ env:
   TARGET_REPOS: >-
     git@github-88alt:88alt/Open-Box.git
     git@github-88top:88top/Open-Box.git
+    git@github-88sys:88sys/Open-Box.git
   SSH_HOSTS: >-
     github-timeflysoon:SSH_PRIVATE_KEY_TIMEFLYSOON
     github-88alt:SSH_PRIVATE_KEY_88ALT
