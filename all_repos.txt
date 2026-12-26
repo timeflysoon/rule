@@ -1,4 +1,4 @@
-timeflysoon (65, 私有1)                        88alt (65, 私有2)
+timeflysoon (66, 私有1)                        88alt (66, 私有2)
 -------------------------------------------  -------------------------------------
 timeflysoon/2FAGuard                         88alt/2FAGuard
 timeflysoon/3x-ui                            88alt/3x-ui
@@ -32,6 +32,7 @@ timeflysoon/magpie                           88alt/magpie
 timeflysoon/meta-rules-dat                   88alt/meta-rules-dat
 timeflysoon/Microsoft-Activation-Scripts     88alt/Microsoft-Activation-Scripts
 timeflysoon/MikroTikPatch                    88alt/MikroTikPatch
+timeflysoon/mu300-linux                      88alt/mu300-linux
 timeflysoon/MusicFree                        88alt/MusicFree
 timeflysoon/Nrfr                             88alt/Nrfr
 timeflysoon/Open-Box                         88alt/Open-Box (private)
