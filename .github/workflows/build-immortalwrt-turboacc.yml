@@ -77,6 +77,22 @@ name: Build ImmortalWrt Multi-Target TurboACC Packages
 #      c) "到底能不能解析出这批 .apk 的真实元数据"这件事，交给下一
 #         步 Python 对真实产物发起真实调用去判定——用真实调用的
 #         成功/失败作为唯一判据，不再自造任何合成探测。
+#
+# 10) [根因修正，勿删清理步骤] toolchain/kernel-headers 失败的真实原因：
+#     ImmortalWrt openwrt-25.12 的 target/linux/generic/hack-6.12/（24.10 为
+#     hack-6.6/）自带一版重写过的
+#       952-net-conntrack-events-support-multiple-registrant.patch
+#     （ImmortalWrt commit "kernel: restore conntrack notifier chains support"），
+#     而 add_turboacc.sh 又会把 turboacc 自己的旧版
+#       952-add-net-conntrack-events-support-multiple-registrant.patch
+#     拷进同一个目录。patch-kernel.sh 按文件名顺序先打 952-add，再打上游
+#     952-net 时多个 hunk 直接 FAILED -> "Patch failed!"；而
+#     toolchain/kernel-headers 的 Kernel/Patch 同样会应用
+#     target/linux/generic/hack-*（GENERIC_HACK_DIR），于是报
+#     "ERROR: toolchain/kernel-headers failed to build."（并行日志里看不到真因）。
+#     turboacc 的 953/954/982/983/985 全部按自家 952-add 的接口编写，所以
+#     不能删 turboacc 的 952-add；正确做法是保留 turboacc 整套、移除被它
+#     替代的上游 952-net 重写版（见 "Resolve conntrack-events patch conflict" 步骤）。
 
 on:
   workflow_dispatch:
@@ -325,6 +341,50 @@ jobs:
           curl -fsSL --retry 3 "${{ env.TURBOACC_SCRIPT }}" -o add_turboacc.sh
           bash add_turboacc.sh
 
+      - name: Resolve conntrack-events patch conflict with upstream
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euxo pipefail
+          # add_turboacc.sh 会把 turboacc 自己的
+          #   952-add-net-conntrack-events-support-multiple-registrant.patch
+          # 拷进 target/linux/generic/hack-<kv>/；而 ImmortalWrt 25.12（hack-6.12）
+          # 与 24.10（hack-6.6）上游已经自带一版重写过的
+          #   952-net-conntrack-events-support-multiple-registrant.patch
+          # 两版接口互不兼容（上游版把 nf_conntrack_register_notifier 改成
+          # notifier_block 版本，还加了 nf_ct_expect_*_notifier / item->ret 等）。
+          # patch-kernel.sh 按文件名排序先打 952-add，再打上游 952-net 必然 hunk
+          # FAILED -> Patch failed!；toolchain/kernel-headers 同样会应用
+          # target/linux/generic/hack-*，于是 kernel-headers 直接失败。
+          # turboacc 的 953/954/982/983/985 全部依赖自家 952-add 的旧接口，
+          # 因此保留 turboacc 整套、移除被它替代的上游重写版。
+          for d in target/linux/generic/hack-*; do
+            [ -d "$d" ] || continue
+            TURBOACC_PATCH="$d/952-add-net-conntrack-events-support-multiple-registrant.patch"
+            UPSTREAM_PATCH="$d/952-net-conntrack-events-support-multiple-registrant.patch"
+            if [ -f "$TURBOACC_PATCH" ] && [ -f "$UPSTREAM_PATCH" ]; then
+              rm -f "$UPSTREAM_PATCH"
+              echo "已移除与 turboacc 冲突的上游补丁: $UPSTREAM_PATCH"
+            fi
+          done
+
+          echo "=== 清理后各 hack 目录中的 95x/98x 补丁 ==="
+          for d in target/linux/generic/hack-*; do
+            [ -d "$d" ] || continue
+            echo "--- $d ---"
+            ls "$d" | grep -E '^(95|98)' | sort || true
+          done
+
+          # 兜底断言：只要 turboacc 的 952-add 在场，同目录不能还留着上游 952-net
+          for d in target/linux/generic/hack-*; do
+            [ -d "$d" ] || continue
+            if [ -f "$d/952-add-net-conntrack-events-support-multiple-registrant.patch" ] && \
+               [ -f "$d/952-net-conntrack-events-support-multiple-registrant.patch" ]; then
+              echo "::error::$d 同时存在 turboacc 952-add 与上游 952-net 补丁，二者接口不兼容必然冲突"
+              exit 1
+            fi
+          done
+
       - name: Fix turboacc PKG_VERSION / PKG_PO_VERSION
         working-directory: openwrt
         shell: bash
@@ -493,8 +553,10 @@ jobs:
           # 单独 make package/.../compile 不会自动触发 tools/toolchain
           # 构建，staging_dir/host/bin 下的 openssl/sed 等 host 工具
           # 会缺失，package 编译直接 Error 127。必须显式先跑这两步。
-          make tools/install -j"$(nproc)"
-          make toolchain/install -j"$(nproc)"
+          # 失败时用 -j1 V=s 重跑以打印真实报错：并行日志只会留下
+          # "ERROR: xxx failed to build." 一句，真正的错误（如补丁冲突）会被吞掉。
+          make tools/install -j"$(nproc)" || make tools/install -j1 V=s
+          make toolchain/install -j"$(nproc)" || make toolchain/install -j1 V=s
 
       - name: Build host apk tool for ADB v3 verification
         working-directory: openwrt
