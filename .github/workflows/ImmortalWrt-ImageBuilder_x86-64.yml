@@ -1,1 +1,198 @@
+name: Sync Mirror Repositories (ImmortalWrt-ImageBuilder_x86-64)
 
+on:
+  # schedule:
+  #   # 北京时间 07:20 (UTC 前一日 23:20) 和 19:20 (UTC 11:20)
+  #   - cron: '20 11,23 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+# ============================================================
+# 🔧 配置区：修改源仓库和目标仓库
+# ============================================================
+env:
+  SOURCE_REPO: "git@github-timeflysoon:timeflysoon/ImmortalWrt-ImageBuilder_x86-64.git"
+  SOURCE_REPO_NAME: "ImmortalWrt-ImageBuilder_x86-64"
+  TARGET_REPOS: >-
+    git@github-88alt:88alt/ImmortalWrt-ImageBuilder_x86-64.git
+    git@github-88top:88top/ImmortalWrt-ImageBuilder_x86-64.git
+    git@github-88sys:88sys/ImmortalWrt-ImageBuilder_x86-64.git
+  SSH_HOSTS: >-
+    github-timeflysoon:SSH_PRIVATE_KEY_TIMEFLYSOON
+    github-88alt:SSH_PRIVATE_KEY_88ALT
+    github-88top:SSH_PRIVATE_KEY_88TOP
+    github-88sys:SSH_PRIVATE_KEY_88SYS
+# ============================================================
+# 说明：本 workflow 运行在 timeflysoon/rule 仓库下，与源仓库
+# timeflysoon/ImmortalWrt-ImageBuilder_x86-64 是两个不同仓库，默认 GITHUB_TOKEN
+# 无权跨仓库访问私库，因此源仓库也必须走专用 SSH 部署密钥克隆，
+# 与三个镜像目标使用完全相同的机制。
+# ============================================================
+
+jobs:
+  sync-mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 1. 显示运行信息
+        run: |
+          echo "=== 镜像同步任务启动 ==="
+          echo "触发方式: ${{ github.event_name }}"
+          echo "运行ID: ${{ github.run_id }}"
+          echo "UTC时间: $(date -u '+%Y-%m-%d %H:%M:%S')"
+          echo "北京时间: $(date -u '+%Y-%m-%d %H:%M:%S' -d '+8 hours')"
+          echo "源仓库: $SOURCE_REPO"
+          echo "目标仓库:"
+          for repo in $TARGET_REPOS; do echo " - $repo"; done
+
+      - name: 2. 设置SSH密钥对
+        env:
+          SSH_PRIVATE_KEY_TIMEFLYSOON: ${{ secrets.SSH_PRIVATE_KEY_TIMEFLYSOON }}
+          SSH_PRIVATE_KEY_88ALT: ${{ secrets.SSH_PRIVATE_KEY_88ALT }}
+          SSH_PRIVATE_KEY_88TOP: ${{ secrets.SSH_PRIVATE_KEY_88TOP }}
+          SSH_PRIVATE_KEY_88SYS: ${{ secrets.SSH_PRIVATE_KEY_88SYS }}
+        run: |
+          echo "配置SSH环境..."
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          for entry in $SSH_HOSTS; do
+            ALIAS="${entry%%:*}"
+            SECRET_NAME="${entry##*:}"
+            KEY_FILE="$HOME/.ssh/id_ed25519_${ALIAS}"
+            KEY_VALUE="${!SECRET_NAME}"
+            if [ -z "$KEY_VALUE" ]; then
+              echo "❌ Secret '$SECRET_NAME' 未配置或为空"
+              exit 1
+            fi
+            echo "$KEY_VALUE" > "$KEY_FILE"
+            chmod 600 "$KEY_FILE"
+            cat >> ~/.ssh/config << EOF
+          Host ${ALIAS}
+            HostName github.com
+            HostKeyAlias github.com
+            User git
+            IdentityFile ${KEY_FILE}
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+            echo "✅ 已配置: $ALIAS -> $KEY_FILE"
+          done
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
+          chmod 600 ~/.ssh/known_hosts
+          echo "✅ SSH配置完成"
+
+      - name: 3. 配置Git
+        run: |
+          git config --global user.name "GitHub Actions Bot"
+          git config --global user.email "actions@github.com"
+          git config --global init.defaultBranch main
+          echo "✅ Git配置完成"
+
+      - name: 4. 克隆源仓库并执行镜像同步
+        id: sync_step
+        run: |
+          # 通用重试函数：retry <最大次数> <间隔秒数> <要执行的命令...>
+          retry() {
+            local max="$1" interval="$2"; shift 2
+            local i
+            for i in $(seq 1 "$max"); do
+              echo "尝试 $i/$max..."
+              if "$@"; then
+                return 0
+              elif [ "$i" -lt "$max" ]; then
+                echo "失败，${interval}秒后重试..."
+                sleep "$interval"
+              fi
+            done
+            return 1
+          }
+
+          echo "=== 克隆源仓库: $SOURCE_REPO ==="
+          REPO_DIR="${SOURCE_REPO_NAME}.git"
+          CLONE_START=$(date +%s)
+
+          rm -rf "$REPO_DIR" 2>/dev/null || true
+          if ! retry 3 10 git clone --mirror "$SOURCE_REPO" "$REPO_DIR"; then
+            echo "❌ 克隆失败（已达最大重试次数）"
+            exit 1
+          fi
+          echo "✅ 克隆成功，耗时: $(($(date +%s) - CLONE_START))秒"
+
+          cd "$REPO_DIR"
+          git config --unset-all remote.origin.fetch 2>/dev/null || true
+          git config --add remote.origin.fetch '+refs/heads/*:refs/heads/*'
+          git config --add remote.origin.fetch '+refs/tags/*:refs/tags/*'
+          git for-each-ref --format='delete %(refname)' refs/pull 2>/dev/null | git update-ref --stdin 2>/dev/null || echo "无本地PR引用可清理"
+          echo "仓库信息:"
+          echo " 分支: $(git for-each-ref refs/heads --format='%(refname)' | wc -l)"
+          echo " 标签: $(git for-each-ref refs/tags --format='%(refname)' | wc -l)"
+          echo " 大小: $(du -sh . | cut -f1)"
+
+          echo ""
+          echo "=== 开始同步镜像仓库 $(date '+%Y-%m-%d %H:%M:%S') UTC ==="
+          SYNC_START_TIME=$(date +%s)
+          FAIL_COUNT=0
+
+          for TARGET_REPO in $TARGET_REPOS; do
+            echo "=== 推送镜像到: $TARGET_REPO ==="
+            REPO_START_TIME=$(date +%s)
+
+            if retry 2 10 timeout 300 git push --mirror "$TARGET_REPO"; then
+              echo "✅ 推送成功，耗时: $(($(date +%s) - REPO_START_TIME))秒"
+            else
+              echo "❌ 推送失败（已达最大重试次数）"
+              FAIL_COUNT=$((FAIL_COUNT + 1))
+            fi
+          done
+
+          echo "=== 同步完成，总耗时: $(($(date +%s) - SYNC_START_TIME))秒 ==="
+          if [ $FAIL_COUNT -gt 0 ]; then
+            echo "❌ 有 ${FAIL_COUNT} 个仓库同步失败"
+            exit 1
+          else
+            echo "✅ 所有仓库同步成功"
+          fi
+
+      - name: 5. 清理敏感数据
+        if: always()
+        run: |
+          echo "清理SSH密钥文件..."
+          for entry in $SSH_HOSTS; do
+            ALIAS="${entry%%:*}"
+            rm -f "$HOME/.ssh/id_ed25519_${ALIAS}"
+          done
+          rm -f ~/.ssh/config ~/.ssh/known_hosts
+          echo "✅ 敏感数据清理完成"
+
+      - name: 6. 生成运行报告
+        if: always()
+        run: |
+          {
+            echo "## 🚀 镜像同步任务报告"
+            echo ""
+            echo "**运行信息**:"
+            echo "- 触发方式: ${{ github.event_name }}"
+            echo "- 运行状态: ${{ job.status }}"
+            echo "- 源仓库: $SOURCE_REPO"
+            echo ""
+            echo "**同步目标**:"
+            for repo in $TARGET_REPOS; do
+              echo "- $repo"
+            done
+            echo ""
+            if [[ "${{ steps.sync_step.outcome }}" == "success" ]]; then
+              echo "✅ **执行结果**: 同步成功"
+            else
+              echo "❌ **执行结果**: 同步失败，请查看日志排查问题"
+            fi
+            echo ""
+            echo "---"
+            echo "报告生成时间: $(date '+%Y-%m-%d %H:%M:%S') UTC"
+          } >> $GITHUB_STEP_SUMMARY
