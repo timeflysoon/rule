@@ -149,6 +149,20 @@ jobs:
         with:
           go-version-file: ${{ env.QUICKSTART_DIR }}/backend/go.mod
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install web dependencies
+        working-directory: ${{ env.QUICKSTART_DIR }}/web
+        shell: bash
+        run: |
+          set -euxo pipefail
+
+          # lock 文件里有部分地址指向 npmmirror，这里统一改走官方源
+          npm ci --no-audit --no-fund --replace-registry-host=registry.npmmirror.com
+
       - name: Build quickstart release tarball from dev
         working-directory: ${{ env.QUICKSTART_DIR }}
         shell: bash
@@ -184,7 +198,7 @@ jobs:
             exit 1
           fi
 
-          if ! strings "$BIN" | grep -q "Fallback checking feed URL"; then
+          if ! grep -aq "Fallback checking feed URL" "$BIN"; then
             echo "::error::编出来的二进制里没有找到你新增的日志字符串，补丁没有生效"
             exit 1
           fi
@@ -239,7 +253,7 @@ jobs:
           # 强制 PKG_SOURCE 命名与本地 tarball 一致，避免原 Makefile
           # 写法跟我们准备的文件名对不上
           sed -i 's|^PKG_SOURCE:=.*|PKG_SOURCE:=quickstart-binary-$(PKG_VERSION).tar.gz|' "$PKG_MK"
-          sed -i "s/^PKG_VERSION:=.*/PKG_VERSION:=${QS_VERSION}/" "$PKG_MK"
+          sed -i "s/^PKG_VERSION:=[0-9].*/PKG_VERSION:=${QS_VERSION}/" "$PKG_MK"
 
           if grep -q '^PKG_HASH:=' "$PKG_MK"; then
             sed -i "s|^PKG_HASH:=.*|PKG_HASH:=${NEW_HASH}|" "$PKG_MK"
