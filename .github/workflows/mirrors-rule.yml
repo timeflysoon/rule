@@ -1,4 +1,4 @@
-name: Sync Mirror Repositories (Open-Box)
+name: Sync Mirror Repositories (rule)
 
 on:
   # schedule:
